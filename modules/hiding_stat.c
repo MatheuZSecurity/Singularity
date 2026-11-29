@@ -6,6 +6,21 @@
 
 #define PATH_BUF_SIZE 256
 
+static notrace bool basename_matches_pattern(const char *path, const char *pattern)
+{
+    const char *base;
+    size_t plen;
+
+    base = strrchr(path, '/');
+    base = base ? base + 1 : path;
+    plen = strlen(pattern);
+
+    if (strncmp(base, pattern, plen) == 0 &&
+        (base[plen] == '\0' || base[plen] == '/'))
+        return true;
+    return false;
+}
+
 notrace bool should_hide_path(const char __user *pathname)
 {
     char buf[PATH_BUF_SIZE];
@@ -23,7 +38,7 @@ notrace bool should_hide_path(const char __user *pathname)
     buf[PATH_BUF_SIZE - 1] = '\0';
 
     for (i = 0; hidden_patterns[i] != NULL; i++) {
-        if (strstr(buf, hidden_patterns[i]))
+        if (basename_matches_pattern(buf, hidden_patterns[i]))
             return true;
     }
 
