@@ -22,7 +22,7 @@ singularity-objs := main.o \
     modules/hide_module.o modules/trace.o ftrace/ftrace_helper.o
 
 all:
-	make -C /lib/modules/$(shell uname -r)/build M=$(PWD) modules
+	make -C /lib/modules/$(shell uname -r)/build M=$(CURDIR) modules
 
 clean:
-	make -C /lib/modules/$(shell uname -r)/build M=$(PWD) clean
+	make -C /lib/modules/$(shell uname -r)/build M=$(CURDIR) clean
