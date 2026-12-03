@@ -432,6 +432,7 @@ static notrace asmlinkage long hook_recvmsg(const struct pt_regs *regs)
     struct user_msghdr __user *umsg;
     struct user_msghdr kmsg;
     struct iovec iov;
+    size_t iovcnt, off, remaining;
     struct socket *sock;
     int protocol;
     unsigned char *kbuf = NULL;
@@ -467,28 +468,62 @@ static notrace asmlinkage long hook_recvmsg(const struct pt_regs *regs)
     if (kmsg.msg_iovlen < 1 || !kmsg.msg_iov)
         return ret;
 
-    if (copy_from_user(&iov, kmsg.msg_iov, sizeof(iov)))
-        return ret;
-
-    if (!iov.iov_base || iov.iov_len == 0)
+    if (kmsg.msg_iovlen > 1024)
         return ret;
 
     kbuf = kvmalloc(ret, GFP_KERNEL);
     if (!kbuf)
         return ret;
 
-    if (copy_from_user(kbuf, iov.iov_base, ret)) {
-        kvfree(kbuf);
-        return ret;
+    off = 0;
+    remaining = (size_t)ret;
+    for (iovcnt = 0; iovcnt < kmsg.msg_iovlen && remaining; iovcnt++) {
+        if (copy_from_user(&iov, &kmsg.msg_iov[iovcnt], sizeof(iov)))
+            goto out;
+
+        if (!iov.iov_base || iov.iov_len == 0)
+            continue;
+
+        if (iov.iov_len > remaining)
+            iov.iov_len = remaining;
+
+        if (copy_from_user(kbuf + off, iov.iov_base, iov.iov_len))
+            goto out;
+
+        off += iov.iov_len;
+        remaining -= iov.iov_len;
     }
+
+    if (remaining)
+        goto out;
 
     new_len = tcp_hiding_filter_netlink(protocol, kbuf, ret);
+    if (new_len <= 0 || new_len >= ret)
+        goto out;
 
-    if (new_len != ret && new_len > 0) {
-        if (copy_to_user(iov.iov_base, kbuf, new_len) == 0)
-            ret = new_len;
+    off = 0;
+    remaining = (size_t)new_len;
+    for (iovcnt = 0; iovcnt < kmsg.msg_iovlen && remaining; iovcnt++) {
+        if (copy_from_user(&iov, &kmsg.msg_iov[iovcnt], sizeof(iov)))
+            goto out;
+
+        if (!iov.iov_base || iov.iov_len == 0)
+            continue;
+
+        if (iov.iov_len > remaining)
+            iov.iov_len = remaining;
+
+        if (copy_to_user(iov.iov_base, kbuf + off, iov.iov_len))
+            goto out;
+
+        off += iov.iov_len;
+        remaining -= iov.iov_len;
     }
 
+    if (!remaining)
+        ret = new_len;
+
+out:
     kvfree(kbuf);
     return ret;
 }
